@@ -65,6 +65,43 @@ const Duration kTransientBlurSettleDelay = Duration(milliseconds: 100);
 
 void _emptyCallback(dynamic _) {}
 
+/// The smallest font size that does not make iOS zoom the page.
+///
+/// iOS zooms when it focuses an editable element whose font size is below this,
+/// and leaves the page zoomed afterwards.
+///
+/// See:
+///
+/// * https://github.com/flutter/flutter/issues/192327
+/// * https://github.com/flutter/flutter/issues/196959
+const double _iosMinimumEditableFontSize = 16.0;
+
+/// Raises [element]'s font size to [_iosMinimumEditableFontSize] on iOS when
+/// [frameworkFontSize] is smaller than that, or absent.
+///
+/// iOS zooms the whole page when it focuses an editable element below the
+/// threshold, and leaves it zoomed. The element is invisible, so enlarging a
+/// small size changes nothing the user sees, and a larger framework size is kept
+/// as it is.
+///
+/// Must be called whenever the element's font may have changed: at creation,
+/// when there may be no framework style yet and the element would fall back to
+/// the browser default, 11px on iOS, and after each
+/// [EditableTextStyle.applyToDomElement], which may write a size below the
+/// threshold again.
+///
+/// Assigning `font-size` as a longhand after that inline `font` shorthand
+/// overrides only the size and leaves the rest of the shorthand alone. It also
+/// has to be set on the element rather than in the global stylesheet, because an
+/// inline declaration outranks any stylesheet rule.
+void applyIosMinimumFontSize(DomHTMLElement element, double? frameworkFontSize) {
+  if (!isIosSafari) {
+    return;
+  }
+  final double effectiveFontSize = math.max(_iosMinimumEditableFontSize, frameworkFontSize ?? 0.0);
+  element.style.fontSize = '${effectiveFontSize}px';
+}
+
 /// These style attributes are constant throughout the life time of an input
 /// element.
 ///
@@ -1624,6 +1661,7 @@ abstract class DefaultTextEditingStrategy
 
     _setStaticStyleAttributes(activeDomElement);
     style?.applyToDomElement(activeDomElement);
+    applyIosMinimumFontSize(activeDomElement, style?.fontSize);
 
     if (!hasAutofillGroup) {
       // If there is an Autofill Group the `FormElement`, it will be appended to the
@@ -1757,6 +1795,7 @@ abstract class DefaultTextEditingStrategy
     style = textStyle;
     if (isEnabled) {
       textStyle.applyToDomElement(activeDomElement);
+      applyIosMinimumFontSize(activeDomElement, textStyle.fontSize);
     }
   }
 

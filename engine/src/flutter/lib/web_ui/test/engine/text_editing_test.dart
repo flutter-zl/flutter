@@ -4815,6 +4815,85 @@ Future<void> testMain() async {
       expect(allowedScrollbarWidthValues, contains(createMultilineTextArea().style.scrollbarWidth));
     });
   });
+
+  // iOS zooms the page when it focuses an input whose font size is below 16px
+  // and leaves it zoomed. The font size comes from the framework style, so the
+  // floor must hold whether the style arrives before or after `show`.
+  // Regression test for https://github.com/flutter/flutter/issues/196959
+  group('iOS minimum font size', () {
+    late HybridTextEditing testTextEditing;
+    late IOSTextEditingStrategy strategy;
+
+    setUp(() {
+      debugEmulateIosSafari = true;
+      testTextEditing = HybridTextEditing();
+      strategy = IOSTextEditingStrategy(testTextEditing);
+      testTextEditing.debugTextEditingStrategyOverride = strategy;
+      testTextEditing.configuration = singlelineConfig;
+    });
+
+    tearDown(() {
+      if (strategy.isEnabled) {
+        strategy.disable();
+      }
+    });
+
+    EditableTextStyle styleWithFontSize(double fontSize) => EditableTextStyle(
+      textDirection: ui.TextDirection.ltr,
+      fontSize: fontSize,
+      textAlign: ui.TextAlign.left,
+      fontFamily: 'Arial',
+      fontWeight: 'normal',
+      letterSpacing: null,
+      wordSpacing: null,
+      lineHeight: null,
+    );
+
+    test('seeds the minimum when no style has arrived', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    // Production order: the framework sends the style before `show`.
+    test('raises a style below the minimum sent before enable', () {
+      strategy.updateElementStyle(styleWithFontSize(14));
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('raises a style below the minimum sent after enable', () {
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+      strategy.updateElementStyle(styleWithFontSize(14));
+
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('raises the minimum in a multiline textarea', () {
+      testTextEditing.configuration = multilineConfig;
+      strategy.updateElementStyle(styleWithFontSize(14));
+      strategy.enable(multilineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.tagName.toLowerCase(), 'textarea');
+      expect(strategy.activeDomElement.style.fontSize, '16px');
+    });
+
+    test('preserves a style above the minimum', () {
+      strategy.updateElementStyle(styleWithFontSize(24));
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '24px');
+    });
+
+    test('keeps the framework font size off iOS', () {
+      debugEmulateIosSafari = false;
+      strategy.updateElementStyle(styleWithFontSize(14));
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.fontSize, '14px');
+    }, skip: isIosSafari);
+  });
 }
 
 DomKeyboardEvent dispatchKeyboardEvent(DomEventTarget target, String type, {required int keyCode}) {
